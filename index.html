@@ -59,8 +59,12 @@ input[type=file]{display:none}
     </div>
     <div class="btns">
       <button id="roiBtn">範囲を指定</button>
-      <button id="isoBtn">孤立点を除外</button>
+      <button id="isoBtn">カウンターを修正</button>
       <button id="reset" class="hide">手動修正を戻す</button>
+    </div>
+    <div class="btns hide" id="fixRow">
+      <button id="addMode" class="on">追加する</button>
+      <button id="delMode">消す</button>
     </div>
   </div>
 </div>
@@ -242,7 +246,7 @@ function detectCore(rgba,w,h){
   var LIVE_W=360,STILL_W=480,MAXW=900,LIVE_DISP=640;
   var mode='idle',stream=null,raf=0;
   var DW=640,DH=480,base=document.createElement('canvas'),sc=document.createElement('canvas'),sctx=sc.getContext('2d',{willReadFrequently:true});
-  var auto=[],addP=[],remP=[],recent=[],roi=null,roiDraw=false,isoOn=false,noClickUntil=0;
+  var auto=[],addP=[],remP=[],recent=[],roi=null,roiDraw=false,fixOn=false,fixMode='add',noClickUntil=0;
   var worker=null,busy=false,seq=0,reqScale=1,wantEdit=false,lastSend=0,prevSig=null,hasResult=false,lastDet=0;
 
   /* ---- Worker(検出を別スレッドで実行してカメラ表示を軽くする) ---- */
@@ -285,13 +289,6 @@ function detectCore(rgba,w,h){
       if(roi&&(p[0]<roi[0]||p[0]>roi[2]||p[1]<roi[1]||p[1]>roi[3]))return false;
       return true;
     });
-    if(isoOn&&pts.length>=5){
-      var rs=pts.map(function(p){return p[2]||10}).sort(function(a,b){return a-b}),lim=6*rs[rs.length>>1];
-      pts=pts.filter(function(p,i){
-        var nn=1e9;for(var j=0;j<pts.length;j++){if(j===i)continue;var dx=p[0]-pts[j][0],dy=p[1]-pts[j][1];nn=Math.min(nn,Math.sqrt(dx*dx+dy*dy))}
-        return nn<=lim;
-      });
-    }
     return {pts:pts,adds:addP};
   }
   function draw(){
@@ -356,13 +353,13 @@ function detectCore(rgba,w,h){
     }
   }
   function setUI(m){
-    mode=m;
+    mode=m;fixOn=false;$('isoBtn').classList.remove('on');$('fixRow').classList.add('hide');
     $('startBtn').classList.toggle('hide',m!=='idle');
     $('freezeBtn').classList.toggle('hide',m!=='live');
     $('liveBtn').classList.toggle('hide',m!=='edit');
     $('msg').classList.toggle('hide',m!=='idle');
     $('hint').textContent=m==='live'?'錠剤を映して、数が緑色で「安定」したら「撮影」を押します。':
-      m==='edit'?'数え間違いは画面をタップして直せます。印のない所をタップで追加、印をタップで削除します。':
+      m==='edit'?'数え間違いは「カウンターを修正」から直せます。':
       'トレイに広げた錠剤を真上から映します。無地で色の違う背景がおすすめです。丸い錠剤・カプセル・楕円も自動で数えます。';
   }
   function stopStream(){
@@ -422,12 +419,16 @@ function detectCore(rgba,w,h){
 
   /* ---- タップで修正 ---- */
   cv.addEventListener('click',function(e){
-    if(mode!=='edit'||roiDraw||Date.now()<noClickUntil)return;
-    var r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*DW/r.width,y=(e.clientY-r.top)*DH/r.height,hit=Math.max(18,DW/50),i;
-    for(i=0;i<addP.length;i++){var dx=addP[i][0]-x,dy=addP[i][1]-y;if(dx*dx+dy*dy<hit*hit){addP.splice(i,1);refresh();return}}
+    if(mode!=='edit'||!fixOn||roiDraw||Date.now()<noClickUntil)return;
+    var r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*DW/r.width,y=(e.clientY-r.top)*DH/r.height,hit=Math.max(24,DW/30);
+    if(fixMode==='add'){addP.push([x,y]);refresh();return}
+    var best=null,bd=hit*hit,i;
+    for(i=0;i<addP.length;i++){var dx=addP[i][0]-x,dy=addP[i][1]-y,dd=dx*dx+dy*dy;if(dd<bd){bd=dd;best=['add',i]}}
     var fp=finalPoints().pts;
-    for(i=0;i<fp.length;i++){var ex=fp[i][0]-x,ey=fp[i][1]-y;if(ex*ex+ey*ey<hit*hit){remP.push([fp[i][0],fp[i][1]]);refresh();return}}
-    addP.push([x,y]);refresh();
+    for(i=0;i<fp.length;i++){var ex=fp[i][0]-x,ey=fp[i][1]-y,de=ex*ex+ey*ey;if(de<bd){bd=de;best=['auto',i]}}
+    if(!best)return;
+    if(best[0]==='add')addP.splice(best[1],1);else remP.push([fp[best[1]][0],fp[best[1]][1]]);
+    refresh();
   });
 
   /* ---- 範囲指定・孤立点の除外 ---- */
@@ -451,7 +452,13 @@ function detectCore(rgba,w,h){
     if(roi&&(roi[2]-roi[0]<20||roi[3]-roi[1]<20))roi=null;
     roiDraw=false;cv.style.touchAction='';noClickUntil=Date.now()+400;roiLabel();refresh();
   });
-  $('isoBtn').addEventListener('click',function(){isoOn=!isoOn;this.classList.toggle('on',isoOn);refresh()});
+  function fixHint(){$('hint').textContent=!fixOn?'数え間違いは「カウンターを修正」から直せます。':fixMode==='add'?'数えもれの錠剤の位置をタップすると追加されます(オレンジの印)。':'消したい印をタップすると消えます。'}
+  $('isoBtn').addEventListener('click',function(){
+    if(mode!=='edit'){setStatus('撮影するか写真を選んでから修正できます。');return}
+    fixOn=!fixOn;this.classList.toggle('on',fixOn);$('fixRow').classList.toggle('hide',!fixOn);fixHint();
+  });
+  $('addMode').addEventListener('click',function(){fixMode='add';this.classList.add('on');$('delMode').classList.remove('on');fixHint()});
+  $('delMode').addEventListener('click',function(){fixMode='del';this.classList.add('on');$('addMode').classList.remove('on');fixHint()});
   $('reset').addEventListener('click',function(){addP=[];remP=[];refresh()});
 
   document.addEventListener('visibilitychange',function(){
