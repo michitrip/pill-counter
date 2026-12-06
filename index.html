@@ -26,19 +26,13 @@ h1{font-size:18px;margin:2px 0 8px}
 .count .d{margin-left:auto;font-size:12px;color:var(--sub);text-align:right}
 .canvaswrap{position:relative;line-height:0;border-radius:10px;overflow:hidden;background:#000;min-height:160px}
 canvas{width:100%;height:auto;display:block}
-video{display:none}
 .msg{padding:28px 12px;color:var(--sub);text-align:center;font-size:14px;line-height:1.6}
-.row{display:grid;grid-template-columns:104px 1fr 40px;align-items:center;gap:8px;margin:6px 0;font-size:14px}
-.row output{color:var(--sub);text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
-input[type=range]{width:100%;accent-color:var(--acc)}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-button,.btn{font:inherit;font-size:15px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:11px 14px;cursor:pointer;flex:1 1 auto;text-align:center}
+button,.btn{font:inherit;font-size:15px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:12px 14px;cursor:pointer;flex:1 1 auto;text-align:center}
 button.pri,.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.on{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-weight:600}
 @media (prefers-color-scheme:dark){button.pri,.btn.pri{color:#06201d}}
 input[type=file]{display:none}
-.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:6px}
-.seg button{border:0;border-radius:0;flex:1;background:transparent;padding:8px 4px;font-size:13px}
-.seg button.on{background:var(--accbg);color:var(--acc);font-weight:600}
 .hint{font-size:12px;color:var(--sub);margin:8px 0 0}
 .hide{display:none!important}
 </style>
@@ -52,237 +46,246 @@ input[type=file]{display:none}
     <div class="count"><span class="n" id="n">0</span><span class="u">錠</span><span class="d" id="detail"></span></div>
     <div class="canvaswrap">
       <canvas id="cv" width="640" height="480"></canvas>
-      <div class="msg" id="msg" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.0)">下のボタンでカメラを起動してください</div>
+      <div class="msg" id="msg" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center">下のボタンでカメラを起動するか、写真を選んでください</div>
     </div>
     <p class="hint" id="status" style="color:var(--warn)"></p>
-    <p class="hint" id="hint">トレイに広げた錠剤を真上から映します。無地で色の違う背景がおすすめです。</p>
+    <p class="hint" id="hint">トレイに広げた錠剤を真上から映します。無地で色の違う背景がおすすめです。丸い錠剤・カプセル・楕円も自動で数えます。</p>
     <div class="btns">
       <button class="pri" id="startBtn">カメラを起動</button>
-      <button class="pri hide" id="freezeBtn">撮影して固定</button>
-      <button class="hide" id="liveBtn">ライブに戻る</button>
+      <button class="pri hide" id="freezeBtn">撮影</button>
+      <button class="hide" id="liveBtn">撮り直す</button>
+      <label class="btn pri hide" id="camLabel">カメラで撮影<input type="file" id="fileCam" accept="image/*" capture="environment"></label>
       <label class="btn" id="fileLabel">写真を選ぶ<input type="file" id="file" accept="image/*"></label>
     </div>
-  </div>
-
-  <div class="card">
-    <div class="seg" id="method">
-        <button data-m="circle" class="on">丸い錠剤</button>
-        <button data-m="shape">カプセル・楕円</button>
-        <button data-m="global">方式:全体</button>
-        <button data-m="local">方式:局所</button>
-      </div>
-      <div class="seg" id="polar">
-      <button data-v="auto" class="on">背景:自動</button>
-      <button data-v="dark">背景が暗い</button>
-      <button data-v="light">背景が明るい</button>
-    </div>
-    <div class="row" id="circRow"><span>円の感度</span><input type="range" id="circ" min="15" max="85" value="65"><output id="circO">65</output></div>
-      <div class="row"><span>しきい値</span><input type="range" id="th" min="-50" max="50" value="0"><output id="thO">0</output></div>
-    <div class="row"><span>くっつき分離</span><input type="range" id="sep" min="10" max="25" value="14"><output id="sepO">1.4</output></div>
-    <div class="row"><span>小さい物を除外</span><input type="range" id="minr" min="10" max="90" value="50"><output id="minrO">50%</output></div>
     <div class="btns">
-      <button id="reset" class="hide">手動の修正をリセット</button>
-      <button id="roiBtn">数える範囲を指定</button>
-      <button id="isoBtn">孤立点の除外: オフ</button>
-      <button id="maskBtn">検出範囲を表示</button>
-      <button id="copy">結果をコピー</button>
+      <button id="roiBtn">範囲を指定</button>
+      <button id="isoBtn">孤立点を除外</button>
+      <button id="reset" class="hide">手動修正を戻す</button>
     </div>
-    <p class="hint" id="copied"></p>
   </div>
 </div>
 
 <script>
-(function(){
-  var MAXW=640;
-  var cv=document.getElementById('cv'),ctx=cv.getContext('2d',{willReadFrequently:true});
-  var video=document.createElement('video');video.setAttribute('playsinline','');video.muted=true;
-  function $(id){return document.getElementById(id)}
-  var circEl=$('circ'),thEl=$('th'),sepEl=$('sep'),minEl=$('minr');
-  var polar='auto',mode='idle',stream=null,timer=null;
-  var W=0,H=0,img=null,gray=null,auto=[],addP=[],remP=[],recent=[];
+/* ===== 検出本体(Web Workerでも単体でも動くよう、外部に依存しない1つの関数) ===== */
+function detectCore(rgba,w,h){
+  var N=w*h,i,j,x,y,k,gray=new Uint8Array(N);
+  for(i=0,j=0;j<N;i+=4,j++)gray[j]=(rgba[i]*0.299+rgba[i+1]*0.587+rgba[i+2]*0.114)|0;
 
   function otsu(g){
-    var h=new Float64Array(256),n=g.length,i;
-    for(i=0;i<n;i++)h[g[i]]++;
-    var sum=0;for(i=0;i<256;i++)sum+=i*h[i];
+    var hh=new Float64Array(256),n=g.length,a;
+    for(a=0;a<n;a++)hh[g[a]]++;
+    var sum=0;for(a=0;a<256;a++)sum+=a*hh[a];
     var sB=0,wB=0,best=0,t=128;
-    for(i=0;i<256;i++){
-      wB+=h[i];if(!wB)continue;
+    for(a=0;a<256;a++){
+      wB+=hh[a];if(!wB)continue;
       var wF=n-wB;if(!wF)break;
-      sB+=i*h[i];
+      sB+=a*hh[a];
       var mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);
-      if(v>best){best=v;t=i}
+      if(v>best){best=v;t=a}
     }
     return t;
   }
 
-  var adaptive=false,showMask=false,lastMask=null;
-  function setStatus(t){var e=document.getElementById('status');if(e)e.textContent=t||''}
-  function makeMask(t,bgLight){
-    var n=W*H,m=new Uint8Array(n),i;
-    if(!adaptive){for(i=0;i<n;i++)m[i]=bgLight?(gray[i]<=t?1:0):(gray[i]>t?1:0);return m}
-    var x,y,w=W+1,I=new Float64Array(w*(H+1));
-    for(y=0;y<H;y++){var row=0;for(x=0;x<W;x++){row+=gray[y*W+x];I[(y+1)*w+x+1]=I[y*w+x+1]+row}}
-    var R=Math.max(15,Math.round(W/10)),c=Math.max(2,Math.min(40,12+(+thEl.value)*0.3));
-    for(y=0;y<H;y++){var y0=Math.max(0,y-R),y1=Math.min(H,y+R+1);
-      for(x=0;x<W;x++){var x0=Math.max(0,x-R),x1=Math.min(W,x+R+1);
-        var s=I[y1*w+x1]-I[y0*w+x1]-I[y1*w+x0]+I[y0*w+x0],mean=s/((x1-x0)*(y1-y0)),g=gray[y*W+x];
-        m[y*W+x]=bgLight===null?(Math.abs(g-mean)>c?1:0):bgLight?(g<mean-c?1:0):(g>mean+c?1:0);}}
-    return m;
+  /* 1) 円の検出(ハフ変換) */
+  var gx=new Float32Array(N),gy=new Float32Array(N),mag=new Float32Array(N),mx=0;
+  for(y=1;y<h-1;y++)for(x=1;x<w-1;x++){
+    i=y*w+x;
+    var a1=gray[i-w-1],b1=gray[i-w],c1=gray[i-w+1],d1=gray[i-1],e1=gray[i+1],f1=gray[i+w-1],g1=gray[i+w],h1=gray[i+w+1];
+    var sx=(c1+2*e1+h1)-(a1+2*d1+f1),sy=(f1+2*g1+h1)-(a1+2*b1+c1),m=Math.sqrt(sx*sx+sy*sy);
+    gx[i]=sx;gy[i]=sy;mag[i]=m;if(m>mx)mx=m;
   }
-  function drawBase(){
-    if(showMask&&lastMask){
-      var cp=new ImageData(new Uint8ClampedArray(img.data),W,H),dd=cp.data;
-      for(var i=0,j=0;i<lastMask.length;i++,j+=4){if(lastMask[i]){dd[j]=dd[j]*0.4;dd[j+1]=dd[j+1]*0.4+150;dd[j+2]=dd[j+2]*0.4+140}}
-      ctx.putImageData(cp,0,0);
-    }else ctx.putImageData(img,0,0);
-  }
-
-  var circleMode=true,shapeMode=false;
-  function detectCircles(){
-    var ds=Math.max(1,W/480),w=Math.round(W/ds),h=Math.round(H/ds),i,x,y,k;
-    var g=new Float32Array(w*h);
-    for(y=0;y<h;y++)for(x=0;x<w;x++){
-      var sx0=Math.min(W-1,Math.floor(x*ds)),sy0=Math.min(H-1,Math.floor(y*ds)),sx1=Math.min(W,Math.max(sx0+1,Math.floor((x+1)*ds))),sy1=Math.min(H,Math.max(sy0+1,Math.floor((y+1)*ds))),s=0,c=0;
-      for(var yy=sy0;yy<sy1;yy++)for(var xx=sx0;xx<sx1;xx++){s+=gray[yy*W+xx];c++}
-      g[y*w+x]=s/c;
-    }
-    var gx=new Float32Array(w*h),gy=new Float32Array(w*h),mag=new Float32Array(w*h),mx=0;
-    for(y=1;y<h-1;y++)for(x=1;x<w-1;x++){
-      i=y*w+x;
-      var a=g[i-w-1],b=g[i-w],c2=g[i-w+1],d=g[i-1],e=g[i+1],f=g[i+w-1],gg=g[i+w],hh=g[i+w+1];
-      var sx=(c2+2*e+hh)-(a+2*d+f),sy=(f+2*gg+hh)-(a+2*b+c2),m=Math.sqrt(sx*sx+sy*sy);
-      gx[i]=sx;gy[i]=sy;mag[i]=m;if(m>mx)mx=m;
-    }
-    var thr=Math.max(30,mx*(0.15+(+thEl.value)*0.002));
-    var rmin=Math.max(5,Math.round(w*0.014)),rmax=Math.round(w*0.075),step=2,nr=Math.floor((rmax-rmin)/step)+1;
-    var N=w*h,acc=new Float32Array(N*nr);
-    for(y=1;y<h-1;y++)for(x=1;x<w-1;x++){
-      i=y*w+x;var m2=mag[i];if(m2<thr)continue;
-      var ux=gx[i]/m2,uy=gy[i]/m2;
-      for(k=0;k<nr;k++){
-        var r=rmin+k*step;
-        for(var sg=-1;sg<=1;sg+=2){
-          var cx=Math.round(x+sg*ux*r),cy=Math.round(y+sg*uy*r);
-          if(cx>=0&&cx<w&&cy>=0&&cy<h)acc[k*N+cy*w+cx]+=1;
-        }
-      }
-    }
-    // 3x3箱平滑(各半径)
-    var sm=new Float32Array(N*nr),tmp=new Float32Array(N);
+  var thr=Math.max(30,mx*0.15);
+  var rmin=Math.max(5,Math.round(w*0.014)),rmax=Math.max(rmin+2,Math.round(w*0.075)),step=2,nr=Math.floor((rmax-rmin)/step)+1;
+  var acc=new Float32Array(N*nr);
+  for(y=1;y<h-1;y++)for(x=1;x<w-1;x++){
+    i=y*w+x;var m2=mag[i];if(m2<thr)continue;
+    var ux=gx[i]/m2,uy=gy[i]/m2;
     for(k=0;k<nr;k++){
-      var o=k*N;
-      for(y=0;y<h;y++)for(x=1;x<w-1;x++){i=y*w+x;tmp[i]=acc[o+i-1]+acc[o+i]+acc[o+i+1]}
-      for(y=1;y<h-1;y++)for(x=1;x<w-1;x++){i=y*w+x;sm[o+i]=tmp[i-w]+tmp[i]+tmp[i+w]}
-    }
-    var sthr=(+circEl.value)/100,cand=[];
-    for(k=0;k<nr;k++){
-      var rr=rmin+k*step,norm=2*Math.PI*rr,o2=k*N;
-      for(y=2;y<h-2;y++)for(x=2;x<w-2;x++){
-        i=y*w+x;var v=sm[o2+i]/norm;if(v<sthr)continue;
-        var best=true;
-        for(var dy=-1;dy<=1&&best;dy++)for(var dx=-1;dx<=1;dx++){
-          if(!dx&&!dy)continue;if(sm[o2+i+dy*w+dx]>sm[o2+i]){best=false;break}
-        }
-        if(best&&k>0&&sm[o2-N+i]/(2*Math.PI*(rr-step))>v)best=false;
-        if(best&&k<nr-1&&sm[o2+N+i]/(2*Math.PI*(rr+step))>v)best=false;
-        if(best)cand.push([x,y,rr,v]);
+      var r=rmin+k*step;
+      for(var sg=-1;sg<=1;sg+=2){
+        var cx=Math.round(x+sg*ux*r),cy=Math.round(y+sg*uy*r);
+        if(cx>=0&&cx<w&&cy>=0&&cy<h)acc[k*N+cy*w+cx]+=1;
       }
     }
-    cand.sort(function(p,q){return q[3]-p[3]});
-    var f2=sepEl.value/10/1.4*0.9,peaks=[];
-    for(var c3=0;c3<cand.length;c3++){
-      var p=cand[c3],ok=true;
-      for(var j=0;j<peaks.length;j++){
-        var q2=peaks[j],ddx=p[0]-q2[0],ddy=p[1]-q2[1],lim=f2*Math.max(p[2],q2[2]);
-        if(ddx*ddx+ddy*ddy<lim*lim){ok=false;break}
+  }
+  var sm=new Float32Array(N*nr),tmp=new Float32Array(N);
+  for(k=0;k<nr;k++){
+    var o=k*N;
+    for(y=0;y<h;y++)for(x=1;x<w-1;x++){i=y*w+x;tmp[i]=acc[o+i-1]+acc[o+i]+acc[o+i+1]}
+    for(y=1;y<h-1;y++)for(x=1;x<w-1;x++){i=y*w+x;sm[o+i]=tmp[i-w]+tmp[i]+tmp[i+w]}
+  }
+  var sthr=0.65,cand=[];
+  for(k=0;k<nr;k++){
+    var rr=rmin+k*step,norm=2*Math.PI*rr,o2=k*N;
+    for(y=2;y<h-2;y++)for(x=2;x<w-2;x++){
+      i=y*w+x;var v=sm[o2+i]/norm;if(v<sthr)continue;
+      var best=true;
+      for(var dy=-1;dy<=1&&best;dy++)for(var dx=-1;dx<=1;dx++){
+        if(!dx&&!dy)continue;if(sm[o2+i+dy*w+dx]>sm[o2+i]){best=false;break}
       }
-      if(ok)peaks.push(p);
+      if(best&&k>0&&sm[o2-N+i]/(2*Math.PI*(rr-step))>v)best=false;
+      if(best&&k<nr-1&&sm[o2+N+i]/(2*Math.PI*(rr+step))>v)best=false;
+      if(best)cand.push([x,y,rr,v]);
     }
-    auto=peaks.map(function(p){return [p[0]*ds,p[1]*ds,p[2]*ds]});
-    lastMask=null;
+  }
+  cand.sort(function(p,q){return q[3]-p[3]});
+  var peaks=[];
+  for(var c3=0;c3<cand.length;c3++){
+    var p=cand[c3],ok=true;
+    for(var jj=0;jj<peaks.length;jj++){
+      var q2=peaks[jj],ddx=p[0]-q2[0],ddy=p[1]-q2[1],lim=0.9*Math.max(p[2],q2[2]);
+      if(ddx*ddx+ddy*ddy<lim*lim){ok=false;break}
+    }
+    if(ok)peaks.push(p);
+  }
+  var circ=peaks.map(function(p){return [p[0],p[1],p[2]]});
+
+  /* 2) 前景マスクと距離変換(細長い形の統合・予備検出に使う) */
+  var t=otsu(gray),bsum=0,bc=0;
+  for(x=0;x<w;x++){bsum+=gray[x]+gray[(h-1)*w+x];bc+=2}
+  for(y=0;y<h;y++){bsum+=gray[y*w]+gray[y*w+w-1];bc+=2}
+  var bgLight=bsum/bc>t,mask=new Uint8Array(N),cnt=0;
+  for(i=0,j=0;j<N;i+=4,j++){
+    var on=bgLight?(gray[j]<=t):(gray[j]>t);
+    if(!on){var r0=rgba[i],g0=rgba[i+1],b0=rgba[i+2],hi=Math.max(r0,g0,b0),lo=Math.min(r0,g0,b0);if(hi>50&&hi-lo>45)on=true}
+    mask[j]=on?1:0;cnt+=on?1:0;
+  }
+  var maskOK=cnt/N<0.5&&cnt/N>0.005;
+  var d=new Float32Array(N);
+  for(i=0;i<N;i++)d[i]=mask[i]?1e9:0;
+  for(y=0;y<h;y++)for(x=0;x<w;x++){
+    i=y*w+x;if(!d[i])continue;var v1=d[i];
+    v1=Math.min(v1,(x>0?d[i-1]:0)+3);
+    if(y>0){v1=Math.min(v1,d[i-w]+3);if(x>0)v1=Math.min(v1,d[i-w-1]+4);if(x<w-1)v1=Math.min(v1,d[i-w+1]+4)}else v1=Math.min(v1,3);
+    d[i]=v1;
+  }
+  for(y=h-1;y>=0;y--)for(x=w-1;x>=0;x--){
+    i=y*w+x;if(!d[i])continue;var v2=d[i];
+    v2=Math.min(v2,(x<w-1?d[i+1]:0)+3);
+    if(y<h-1){v2=Math.min(v2,d[i+w]+3);if(x<w-1)v2=Math.min(v2,d[i+w+1]+4);if(x>0)v2=Math.min(v2,d[i+w-1]+4)}else v2=Math.min(v2,3);
+    d[i]=v2;
+  }
+  for(i=0;i<N;i++)d[i]/=3;
+
+  function merge(list,factor,maxGap){
+    var par=list.map(function(_,a){return a});
+    function fd(a){while(par[a]!==a){par[a]=par[par[a]];a=par[a]}return a}
+    for(var a=0;a<list.length;a++)for(var b=a+1;b<list.length;b++){
+      var pa=list[a],pb=list[b],dx2=pb[0]-pa[0],dy2=pb[1]-pa[1],dl=Math.sqrt(dx2*dx2+dy2*dy2),rm=Math.min(pa[2],pb[2]);
+      if(dl>maxGap*Math.max(pa[2],pb[2]))continue;
+      var nn=Math.max(4,Math.ceil(dl/2)),mn=1e9;
+      for(var s=0;s<=nn;s++){
+        var xx=Math.round(pa[0]+dx2*s/nn),yy=Math.round(pa[1]+dy2*s/nn);
+        mn=Math.min(mn,d[yy*w+xx]);
+      }
+      if(mn>=rm*factor)par[fd(a)]=fd(b);
+    }
+    var gr={};
+    list.forEach(function(p,a){var rt=fd(a);(gr[rt]=gr[rt]||[]).push(p)});
+    return Object.keys(gr).map(function(key){
+      var g=gr[key],sx2=0,sy2=0,mr=0;
+      g.forEach(function(p){sx2+=p[0];sy2+=p[1];mr=Math.max(mr,p[2])});
+      return [sx2/g.length,sy2/g.length,mr];
+    });
   }
 
-  function detect(){
-    if(!gray)return;
-    if(circleMode){detectCircles();return}
-    var t=otsu(gray)+(+thEl.value),bsum=0,bc=0,x,y,i;
-    for(x=0;x<W;x++){bsum+=gray[x]+gray[(H-1)*W+x];bc+=2}
-    for(y=0;y<H;y++){bsum+=gray[y*W]+gray[y*W+W-1];bc+=2}
-    var bgLight=polar==='light'?true:polar==='dark'?false:(bsum/bc>t);
-    var d=new Float32Array(W*H);
-    var mask=makeMask(t,(polar==='auto'&&adaptive)?null:bgLight);lastMask=mask;
-    if(shapeMode&&img){ // 暗い背景上の暗い色のカプセルも拾うため、彩度の高い画素も対象に加える
-      var dt=img.data;
-      for(i=0;i<W*H;i++){var q4=i*4,mx4=Math.max(dt[q4],dt[q4+1],dt[q4+2]),mn4=Math.min(dt[q4],dt[q4+1],dt[q4+2]);
-        if(mx4>50&&mx4-mn4>45)mask[i]=1}
+  /* 3) マスクと円が整合している場合のみ、形の情報で補正する */
+  function dvAt(p){return d[Math.min(h-1,Math.max(0,Math.round(p[1])))*w+Math.min(w-1,Math.max(0,Math.round(p[0])))]}
+  function dtPeaks(){
+    var pc=[];
+    for(y=1;y<h-1;y++)for(x=1;x<w-1;x++){
+      i=y*w+x;var rv=d[i];if(rv<2.5)continue;
+      if(rv>=d[i-1]&&rv>=d[i+1]&&rv>=d[i-w]&&rv>=d[i+w]&&rv>=d[i-w-1]&&rv>=d[i-w+1]&&rv>=d[i+w-1]&&rv>=d[i+w+1])pc.push([x,y,rv]);
     }
-    for(i=0;i<W*H;i++)d[i]=mask[i]?1e9:0;
-    for(y=0;y<H;y++)for(x=0;x<W;x++){
-      i=y*W+x;if(!d[i])continue;var v=d[i];
-      v=Math.min(v,(x>0?d[i-1]:0)+3);
-      if(y>0){v=Math.min(v,d[i-W]+3);if(x>0)v=Math.min(v,d[i-W-1]+4);if(x<W-1)v=Math.min(v,d[i-W+1]+4)}else v=Math.min(v,3);
-      d[i]=v;
-    }
-    for(y=H-1;y>=0;y--)for(x=W-1;x>=0;x--){
-      i=y*W+x;if(!d[i])continue;var v2=d[i];
-      v2=Math.min(v2,(x<W-1?d[i+1]:0)+3);
-      if(y<H-1){v2=Math.min(v2,d[i+W]+3);if(x<W-1)v2=Math.min(v2,d[i+W+1]+4);if(x>0)v2=Math.min(v2,d[i+W-1]+4)}else v2=Math.min(v2,3);
-      d[i]=v2;
-    }
-    for(i=0;i<W*H;i++)d[i]/=3;
-    var cand=[];
-    for(y=1;y<H-1;y++)for(x=1;x<W-1;x++){
-      i=y*W+x;var r=d[i];if(r<2.5)continue;
-      if(r>=d[i-1]&&r>=d[i+1]&&r>=d[i-W]&&r>=d[i+W]&&r>=d[i-W-1]&&r>=d[i-W+1]&&r>=d[i+W-1]&&r>=d[i+W+1])cand.push([x,y,r]);
-    }
-    cand.sort(function(a,b){return b[2]-a[2]});
-    var f=sepEl.value/10,peaks=[];
-    for(var c=0;c<cand.length;c++){
-      var p=cand[c],ok=true;
-      for(var k=0;k<peaks.length;k++){
-        var q=peaks[k],dx=p[0]-q[0],dy=p[1]-q[1],lim=f*Math.max(p[2],q[2]);
-        if(dx*dx+dy*dy<lim*lim){ok=false;break}
+    pc.sort(function(a,b){return b[2]-a[2]});
+    var pk=[];
+    for(var c=0;c<pc.length;c++){
+      var pp=pc[c],ok2=true;
+      for(var kk=0;kk<pk.length;kk++){
+        var qq=pk[kk],ex=pp[0]-qq[0],ey=pp[1]-qq[1],lm=1.4*Math.max(pp[2],qq[2]);
+        if(ex*ex+ey*ey<lm*lm){ok2=false;break}
       }
-      if(ok)peaks.push(p);
+      if(ok2)pk.push(pp);
     }
-    var out=[];
-    if(shapeMode&&peaks.length>1){
-      // 細長い形(カプセル・楕円)は中心線上でDTが落ちない → 同じ1個として統合
-      var par=peaks.map(function(_,i){return i});
-      var fd=function(a){while(par[a]!==a){par[a]=par[par[a]];a=par[a]}return a};
-      for(var a=0;a<peaks.length;a++)for(var b=a+1;b<peaks.length;b++){
-        var pa=peaks[a],pb=peaks[b],ddx=pb[0]-pa[0],ddy=pb[1]-pa[1],dl=Math.sqrt(ddx*ddx+ddy*ddy),rm=Math.min(pa[2],pb[2]);
-        if(dl>3.2*Math.max(pa[2],pb[2]))continue;
-        var n=Math.max(4,Math.ceil(dl/2)),mn=1e9;
-        for(var k2=0;k2<=n;k2++){var xx=Math.round(pa[0]+ddx*k2/n),yy=Math.round(pa[1]+ddy*k2/n);mn=Math.min(mn,d[yy*W+xx])}
-        if(mn>=rm*0.82)par[fd(a)]=fd(b);
-      }
-      var gr={};
-      peaks.forEach(function(p,i){var r=fd(i);(gr[r]=gr[r]||[]).push(p)});
-      peaks=Object.keys(gr).map(function(k){var g=gr[k],sx=0,sy=0,mr=0;g.forEach(function(p){sx+=p[0];sy+=p[1];mr=Math.max(mr,p[2])});return [sx/g.length,sy/g.length,mr]});
-      peaks.sort(function(a,b){return b[2]-a[2]});
+    return pk.length>1?merge(pk,0.82,3.2):pk;
+  }
+  function median(a){var s2=a.slice().sort(function(p,q){return p-q});return s2[s2.length>>1]}
+  var out=circ,reliable=false;
+  if(maskOK){
+    if(circ.length>=3){
+      var agree=circ.filter(function(p){return dvAt(p)>=0.5*p[2]}).length/circ.length;
+      reliable=agree>=0.7;
     }
-    if(peaks.length){
-      var mx=peaks[0][2],big=peaks.filter(function(p){return p[2]>=mx*0.6}).map(function(p){return p[2]}).sort(function(a,b){return a-b});
-      var med=big[big.length>>1],minR=med*(minEl.value/100);
-      out=peaks.filter(function(p){return p[2]>=minR});
-      if(out.length>=4){
-        var rs=out.map(function(p){return p[2]}).sort(function(a,b){return a-b}),md=rs[rs.length>>1];
-        out=out.filter(function(p){return p[2]<=md*1.8&&p[2]>=md*0.6});
-      }
-    }
-    auto=out;
+  }
+  if(reliable){
+    var onFg=circ.filter(function(p){var dv=dvAt(p);return dv>=0.5*p[2]&&dv<=1.8*p[2]});
+    out=merge(onFg,0.6,4.5);
   }
 
-  var roi=null,roiDraw=false,isoOn=false,noClickUntil=0;
+  /* 4) 円がほとんど見つからない場合(丸くない物ばかり等)は、形の分離のみで予備検出 */
+  if(out.length<3&&maskOK){
+    var pk2=dtPeaks();
+    if(pk2.length){
+      var mxr=pk2.reduce(function(m,q){return Math.max(m,q[2])},0);
+      var med=median(pk2.filter(function(p){return p[2]>=mxr*0.6}).map(function(p){return p[2]}));
+      pk2=pk2.filter(function(p){return p[2]>=med*0.5&&p[2]<=med*1.8});
+    }
+    if(pk2.length>out.length)out=pk2;
+  }
+  return out;
+}
+
+(function(){
+  var cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+  var video=document.createElement('video');video.setAttribute('playsinline','');video.muted=true;
+  function $(id){return document.getElementById(id)}
+  var LIVE_W=360,STILL_W=480,MAXW=900,LIVE_DISP=640;
+  var mode='idle',stream=null,raf=0;
+  var DW=640,DH=480,base=document.createElement('canvas'),sc=document.createElement('canvas'),sctx=sc.getContext('2d',{willReadFrequently:true});
+  var auto=[],addP=[],remP=[],recent=[],roi=null,roiDraw=false,isoOn=false,noClickUntil=0;
+  var worker=null,busy=false,seq=0,reqScale=1,wantEdit=false,lastSend=0,prevSig=null,hasResult=false,lastDet=0;
+
+  /* ---- Worker(検出を別スレッドで実行してカメラ表示を軽くする) ---- */
+  try{
+    var src='var detectCore='+detectCore.toString()+';self.onmessage=function(e){var d=e.data,t=Date.now();var pts=detectCore(new Uint8ClampedArray(d.buf),d.w,d.h);self.postMessage({id:d.id,pts:pts,ms:Date.now()-t})}';
+    worker=new Worker(URL.createObjectURL(new Blob([src],{type:'application/javascript'})));
+    worker.onmessage=function(e){onResult(e.data)};
+    worker.onerror=function(){worker=null;busy=false};
+  }catch(err){worker=null}
+
+  function onResult(r){
+    busy=false;
+    if(r.id===seq){
+      auto=r.pts.map(function(p){return [p[0]*reqScale,p[1]*reqScale,p[2]*reqScale]});
+      hasResult=true;
+      if(mode==='edit'||mode==='live'){refresh()}
+    }
+    if(wantEdit){wantEdit=false;requestEdit()}
+  }
+
+  function send(source,dw){
+    var dh=Math.round(dw*DH/DW);
+    sc.width=dw;sc.height=dh;sctx.drawImage(source,0,0,dw,dh);
+    var id=sctx.getImageData(0,0,dw,dh);
+    busy=true;reqScale=DW/dw;var my=++seq;
+    if(worker){worker.postMessage({id:my,buf:id.data.buffer,w:dw,h:dh},[id.data.buffer])}
+    else{setTimeout(function(){var pts=detectCore(id.data,dw,dh);onResult({id:my,pts:pts})},0)}
+    return id;
+  }
+  function requestEdit(){
+    if(busy){wantEdit=true;return}
+    setStatus('数えています…');
+    send(base,STILL_W);
+  }
+
+  /* ---- 描画 ---- */
   function finalPoints(){
     var pts=auto.filter(function(p){
       for(var i=0;i<remP.length;i++){var dx=p[0]-remP[i][0],dy=p[1]-remP[i][1];if(dx*dx+dy*dy<18*18)return false}
       if(roi&&(p[0]<roi[0]||p[0]>roi[2]||p[1]<roi[1]||p[1]>roi[3]))return false;
       return true;
     });
-    if(isoOn&&pts.length>=5){ // 集団から大きく離れた孤立点(反射など)を除外
+    if(isoOn&&pts.length>=5){
       var rs=pts.map(function(p){return p[2]||10}).sort(function(a,b){return a-b}),lim=6*rs[rs.length>>1];
       pts=pts.filter(function(p,i){
         var nn=1e9;for(var j=0;j<pts.length;j++){if(j===i)continue;var dx=p[0]-pts[j][0],dy=p[1]-pts[j][1];nn=Math.min(nn,Math.sqrt(dx*dx+dy*dy))}
@@ -291,22 +294,26 @@ input[type=file]{display:none}
     }
     return {pts:pts,adds:addP};
   }
-
-  function render(){
-    if(!img)return;
-    drawBase();
+  function draw(){
+    if(mode==='live'){if(video.videoWidth)ctx.drawImage(video,0,0,DW,DH)}
+    else if(mode==='edit')ctx.drawImage(base,0,0);
+    else return;
     if(roi){
       ctx.save();ctx.fillStyle='rgba(0,0,0,.45)';
-      ctx.fillRect(0,0,W,roi[1]);ctx.fillRect(0,roi[3],W,H-roi[3]);ctx.fillRect(0,roi[1],roi[0],roi[3]-roi[1]);ctx.fillRect(roi[2],roi[1],W-roi[2],roi[3]-roi[1]);
-      ctx.strokeStyle='#fff';ctx.lineWidth=Math.max(2,W/300);ctx.setLineDash([10,6]);ctx.strokeRect(roi[0],roi[1],roi[2]-roi[0],roi[3]-roi[1]);ctx.restore();
+      ctx.fillRect(0,0,DW,roi[1]);ctx.fillRect(0,roi[3],DW,DH-roi[3]);ctx.fillRect(0,roi[1],roi[0],roi[3]-roi[1]);ctx.fillRect(roi[2],roi[1],DW-roi[2],roi[3]-roi[1]);
+      ctx.strokeStyle='#fff';ctx.lineWidth=Math.max(2,DW/300);ctx.setLineDash([10,6]);ctx.strokeRect(roi[0],roi[1],roi[2]-roi[0],roi[3]-roi[1]);ctx.restore();
     }
-    var fp=finalPoints(),all=fp.pts.map(function(p){return [p[0],p[1],1]}).concat(fp.adds.map(function(p){return [p[0],p[1],0]}));
-    var rr=Math.max(7,W/90);ctx.lineWidth=Math.max(2,W/320);
-    all.forEach(function(p){
-      ctx.beginPath();ctx.arc(p[0],p[1],rr,0,Math.PI*2);
-      ctx.fillStyle=p[2]?'rgba(15,118,110,.6)':'rgba(234,88,12,.7)';ctx.fill();ctx.strokeStyle='#fff';ctx.stroke();
-    });
-    var n=all.length;$('n').textContent=n;setStatus(n?'':'錠剤を検出できませんでした。「検出範囲を表示」で認識状況を確認し、背景の設定やしきい値を変えてください。');
+    var fp=finalPoints(),rr=Math.max(7,DW/90);ctx.lineWidth=Math.max(2,DW/320);
+    function dot(p,c){ctx.beginPath();ctx.arc(p[0],p[1],rr,0,Math.PI*2);ctx.fillStyle=c;ctx.fill();ctx.strokeStyle='#fff';ctx.stroke()}
+    fp.pts.forEach(function(p){dot(p,'rgba(15,118,110,.6)')});
+    fp.adds.forEach(function(p){dot(p,'rgba(234,88,12,.7)')});
+  }
+  function setStatus(t){$('status').textContent=t||''}
+  function refresh(){
+    var fp=finalPoints(),n=fp.pts.length+fp.adds.length;
+    $('n').textContent=n;
+    setStatus(hasResult&&!n?'錠剤を検出できませんでした。無地の背景で真上から撮るか、画面をタップして追加してください。':'');
+    $('reset').classList.toggle('hide',!(addP.length||remP.length));
     if(mode==='live'){
       recent.push(n);if(recent.length>4)recent.shift();
       var st=recent.length>=4&&recent.every(function(v){return v===recent[0]});
@@ -316,131 +323,136 @@ input[type=file]{display:none}
       $('n').className='n';
       $('detail').textContent='自動 '+auto.length+' ・ 追加 '+fp.adds.length+' ・ 削除 '+(auto.length-fp.pts.length);
     }
+    if(mode==='edit')draw();
   }
 
-  function setFrame(w,h,src){
-    W=w;H=h;cv.width=W;cv.height=H;ctx.drawImage(src,0,0,W,H);
-    img=ctx.getImageData(0,0,W,H);
-    gray=new Uint8Array(W*H);
-    for(var i=0,j=0;i<img.data.length;i+=4,j++)gray[j]=(img.data[i]*0.299+img.data[i+1]*0.587+img.data[i+2]*0.114)|0;
+  /* ---- ライブ ---- */
+  function sigOf(id){ // 画面がほぼ動いていないか判定する簡易シグネチャ
+    var d=id.data,s=[],n=d.length;
+    for(var i=0;i<n;i+=64)s.push(d[i+1]);
+    return s;
   }
-
-  function tick(){
+  function loop(){
     if(mode!=='live')return;
-    if(video.videoWidth){
-      var s=Math.min(1,MAXW/video.videoWidth);
-      setFrame(Math.round(video.videoWidth*s),Math.round(video.videoHeight*s),video);
-      detect();render();
+    raf=requestAnimationFrame(loop);
+    if(!video.videoWidth)return;
+    draw();
+    var now=performance.now();
+    if(!busy&&now-lastSend>120){
+      lastSend=now;
+      var dw=LIVE_W,dh=Math.round(dw*DH/DW);
+      sc.width=dw;sc.height=dh;sctx.drawImage(video,0,0,dw,dh);
+      var id=sctx.getImageData(0,0,dw,dh),sig=sigOf(id);
+      var still=false;
+      if(prevSig&&hasResult&&prevSig.length===sig.length){
+        var ch=0;for(var i=0;i<sig.length;i++)if(Math.abs(sig[i]-prevSig[i])>30)ch++;
+        still=ch<sig.length*0.002&&now-lastDet<1500;
+      }
+      if(!still)prevSig=sig;
+      if(still){recent.push($('n').textContent|0);if(recent.length>4)recent.shift();var st=recent.length>=4&&recent.every(function(v){return v===recent[0]});$('n').className='n'+(st?' stable':'');$('detail').textContent=st?'数が安定しています':'数えています…';return}
+      lastDet=now;busy=true;reqScale=DW/dw;var my=++seq;
+      if(worker)worker.postMessage({id:my,buf:id.data.buffer,w:dw,h:dh},[id.data.buffer]);
+      else setTimeout(function(){onResult({id:my,pts:detectCore(id.data,dw,dh)})},0);
     }
-    timer=setTimeout(tick,300);
   }
-
   function setUI(m){
     mode=m;
     $('startBtn').classList.toggle('hide',m!=='idle');
     $('freezeBtn').classList.toggle('hide',m!=='live');
     $('liveBtn').classList.toggle('hide',m!=='edit');
-    $('reset').classList.toggle('hide',m!=='edit');
     $('msg').classList.toggle('hide',m!=='idle');
-    $('hint').textContent=m==='live'?'錠剤を映して、数が「安定」したら「撮影して固定」で確定します。':
+    $('hint').textContent=m==='live'?'錠剤を映して、数が緑色で「安定」したら「撮影」を押します。':
       m==='edit'?'数え間違いは画面をタップして直せます。印のない所をタップで追加、印をタップで削除します。':
-      'トレイに広げた錠剤を真上から映します。無地で色の違う背景がおすすめです。';
+      'トレイに広げた錠剤を真上から映します。無地で色の違う背景がおすすめです。丸い錠剤・カプセル・楕円も自動で数えます。';
   }
-
   function stopStream(){
-    clearTimeout(timer);
+    cancelAnimationFrame(raf);
     if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}
     video.srcObject=null;
   }
-
   function startLive(){
-    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
-      $('msg').textContent='このブラウザではカメラを使えません。「写真を選ぶ」から撮影した写真を選んでください。';return;
-    }
-    navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false}).then(function(s){
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){noLive();return}
+    navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},frameRate:{ideal:30}},audio:false}).then(function(s){
       stream=s;video.srcObject=s;return video.play();
     }).then(function(){
-      addP=[];remP=[];recent=[];setUI('live');tick();
-    }).catch(function(){
-      stopStream();setUI('idle');
-      $('msg').textContent='カメラを起動できませんでした。ブラウザのカメラ許可を確認するか、「写真を選ぶ」をお使いください。';
-    });
+      var tries=0;
+      (function wait(){
+        if(!video.videoWidth&&tries++<50)return setTimeout(wait,50);
+        DW=Math.min(LIVE_DISP,video.videoWidth||640);DH=Math.round(DW*(video.videoHeight||480)/(video.videoWidth||640));
+        cv.width=DW;cv.height=DH;
+        addP=[];remP=[];recent=[];auto=[];hasResult=false;prevSig=null;roi=null;roiLabel();
+        setUI('live');refresh();raf=requestAnimationFrame(loop);
+      })();
+    }).catch(function(){stopStream();setUI('idle');noLive()});
+  }
+  function noLive(){
+    $('msg').textContent='ライブ表示を使えません。「カメラで撮影」または「写真を選ぶ」から写真を選んでください。';
+    $('camLabel').classList.remove('hide');$('startBtn').classList.add('hide');
   }
 
+  /* ---- 撮影・写真読み込み ---- */
+  function loadSource(srcEl,sw,sh){
+    var s=Math.min(1,MAXW/sw),nw=Math.round(sw*s),nh=Math.round(sh*s);
+    if(roi&&nw!==DW){var k=nw/DW;roi=roi.map(function(v){return v*k})}
+    DW=nw;DH=nh;cv.width=DW;cv.height=DH;base.width=DW;base.height=DH;
+    base.getContext('2d').drawImage(srcEl,0,0,DW,DH);
+    addP=[];remP=[];auto=[];hasResult=false;
+  }
   $('startBtn').addEventListener('click',startLive);
-  $('liveBtn').addEventListener('click',function(){addP=[];remP=[];startLive()});
+  $('liveBtn').addEventListener('click',function(){roi=null;roiLabel();startLive()});
   $('freezeBtn').addEventListener('click',function(){
-    clearTimeout(timer);stopStream();addP=[];remP=[];
-    setUI('edit');detect();render();
+    if(!video.videoWidth)return;
+    cancelAnimationFrame(raf);
+    loadSource(video,video.videoWidth,video.videoHeight);
+    stopStream();setUI('edit');seq++;wantEdit=false;refresh();draw();requestEdit();
   });
-
-  $('file').addEventListener('change',function(){
-    var f=this.files&&this.files[0];if(!f)return;
+  function onPick(el){
+    var f=el.files&&el.files[0];if(!f)return;
     var url=URL.createObjectURL(f),im=new Image();
     im.onload=function(){
-      stopStream();var s=Math.min(1,900/im.width);
-      setFrame(Math.round(im.width*s),Math.round(im.height*s),im);
-      addP=[];remP=[];roi=null;setUI('edit');detect();render();URL.revokeObjectURL(url);
+      stopStream();roi=null;roiLabel();
+      loadSource(im,im.width,im.height);
+      setUI('edit');seq++;wantEdit=false;refresh();draw();requestEdit();URL.revokeObjectURL(url);
     };
     im.onerror=function(){setStatus('画像を読み込めませんでした。HEIC形式の可能性があります。JPEGかPNGの写真を選んでください(iPhoneは 設定>カメラ>フォーマット>互換性優先)。');URL.revokeObjectURL(url)};
-    im.src=url;$('file').value='';
-  });
+    im.src=url;el.value='';
+  }
+  $('file').addEventListener('change',function(){onPick(this)});
+  $('fileCam').addEventListener('change',function(){onPick(this)});
 
+  /* ---- タップで修正 ---- */
   cv.addEventListener('click',function(e){
-    if(mode!=='edit'||!img||roiDraw||Date.now()<noClickUntil)return;
-    var r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height,hit=Math.max(18,W/50),i;
-    for(i=0;i<addP.length;i++){var dx=addP[i][0]-x,dy=addP[i][1]-y;if(dx*dx+dy*dy<hit*hit){addP.splice(i,1);render();return}}
+    if(mode!=='edit'||roiDraw||Date.now()<noClickUntil)return;
+    var r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*DW/r.width,y=(e.clientY-r.top)*DH/r.height,hit=Math.max(18,DW/50),i;
+    for(i=0;i<addP.length;i++){var dx=addP[i][0]-x,dy=addP[i][1]-y;if(dx*dx+dy*dy<hit*hit){addP.splice(i,1);refresh();return}}
     var fp=finalPoints().pts;
-    for(i=0;i<fp.length;i++){var ex=fp[i][0]-x,ey=fp[i][1]-y;if(ex*ex+ey*ey<hit*hit){remP.push([fp[i][0],fp[i][1]]);render();return}}
-    addP.push([x,y]);render();
+    for(i=0;i<fp.length;i++){var ex=fp[i][0]-x,ey=fp[i][1]-y;if(ex*ex+ey*ey<hit*hit){remP.push([fp[i][0],fp[i][1]]);refresh();return}}
+    addP.push([x,y]);refresh();
   });
 
-  function bind(el,out,fmt){el.addEventListener('input',function(){out.textContent=fmt(el.value);if(mode==='edit'){detect();render()}})}
-  bind(circEl,$('circO'),function(v){return v});
-  bind(thEl,$('thO'),function(v){return v});
-  bind(sepEl,$('sepO'),function(v){return (v/10).toFixed(1)});
-  bind(minEl,$('minrO'),function(v){return v+'%'});
-
-  var methBtns=document.querySelectorAll('#method button');
-  methBtns.forEach(function(b){b.addEventListener('click',function(){
-    methBtns.forEach(function(x){x.classList.remove('on')});b.classList.add('on');
-    var mm=b.getAttribute('data-m');adaptive=mm==='local';circleMode=mm==='circle';shapeMode=mm==='shape';document.getElementById('circRow').style.display=circleMode?'':'none';if(gray){detect();render()}
-  })});
-  $('maskBtn').addEventListener('click',function(){
-    showMask=!showMask;this.textContent=showMask?'検出範囲を隠す':'検出範囲を表示';if(img)render();
-  });
-  var segBtns=document.querySelectorAll('#polar button');
-  segBtns.forEach(function(b){b.addEventListener('click',function(){
-    segBtns.forEach(function(x){x.classList.remove('on')});b.classList.add('on');
-    polar=b.getAttribute('data-v');if(mode==='edit'){detect();render()}
-  })});
-
+  /* ---- 範囲指定・孤立点の除外 ---- */
   var roiBtn=$('roiBtn'),roiStart=null;
-  function roiLabel(){roiBtn.textContent=roiDraw?'範囲を指でなぞってください(タップで中止)':roi?'範囲を解除':'数える範囲を指定'}
+  function roiLabel(){roiBtn.textContent=roiDraw?'範囲を指でなぞる(タップで中止)':roi?'範囲を解除':'範囲を指定';roiBtn.classList.toggle('on',!!roi||roiDraw)}
   roiBtn.addEventListener('click',function(){
     if(roiDraw){roiDraw=false;cv.style.touchAction='';roiLabel();return}
-    if(roi){roi=null;roiLabel();if(img)render();return}
-    if(!img||mode!=='edit')return;
+    if(roi){roi=null;roiLabel();refresh();if(mode==='edit')draw();return}
+    if(mode==='idle'){setStatus('先にカメラを起動するか、写真を選んでください。');return}
     roiDraw=true;cv.style.touchAction='none';roiLabel();
   });
-  function cvXY(e){var r=cv.getBoundingClientRect();return [Math.max(0,Math.min(W,(e.clientX-r.left)*W/r.width)),Math.max(0,Math.min(H,(e.clientY-r.top)*H/r.height))]}
+  function cvXY(e){var r=cv.getBoundingClientRect();return [Math.max(0,Math.min(DW,(e.clientX-r.left)*DW/r.width)),Math.max(0,Math.min(DH,(e.clientY-r.top)*DH/r.height))]}
   cv.addEventListener('pointerdown',function(e){if(!roiDraw)return;roiStart=cvXY(e);try{cv.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()});
   cv.addEventListener('pointermove',function(e){
     if(!roiDraw||!roiStart)return;var q=cvXY(e);
-    roi=[Math.min(roiStart[0],q[0]),Math.min(roiStart[1],q[1]),Math.max(roiStart[0],q[0]),Math.max(roiStart[1],q[1])];render();
+    roi=[Math.min(roiStart[0],q[0]),Math.min(roiStart[1],q[1]),Math.max(roiStart[0],q[0]),Math.max(roiStart[1],q[1])];
+    if(mode==='edit')draw();
   });
   cv.addEventListener('pointerup',function(e){
     if(!roiDraw||!roiStart)return;roiStart=null;
     if(roi&&(roi[2]-roi[0]<20||roi[3]-roi[1]<20))roi=null;
-    roiDraw=false;cv.style.touchAction='';noClickUntil=Date.now()+400;roiLabel();render();
+    roiDraw=false;cv.style.touchAction='';noClickUntil=Date.now()+400;roiLabel();refresh();
   });
-  $('isoBtn').addEventListener('click',function(){isoOn=!isoOn;this.textContent='孤立点の除外: '+(isoOn?'オン':'オフ');if(img)render()});
-  $('reset').addEventListener('click',function(){addP=[];remP=[];render()});
-  $('copy').addEventListener('click',function(){
-    var t='錠剤数: '+$('n').textContent+'錠';
-    try{navigator.clipboard.writeText(t).then(function(){$('copied').textContent='コピーしました: '+t},function(){$('copied').textContent=t})}
-    catch(e){$('copied').textContent=t}
-  });
+  $('isoBtn').addEventListener('click',function(){isoOn=!isoOn;this.classList.toggle('on',isoOn);refresh()});
+  $('reset').addEventListener('click',function(){addP=[];remP=[];refresh()});
 
   document.addEventListener('visibilitychange',function(){
     if(document.hidden&&mode==='live'){stopStream();setUI('idle')}
