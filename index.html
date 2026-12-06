@@ -35,6 +35,10 @@ button.on{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-
 input[type=file]{display:none}
 .hint{font-size:12px;color:var(--sub);margin:8px 0 0}
 .hide{display:none!important}
+.log{list-style:none;margin:6px 0 0;padding:0}
+.log li{display:flex;justify-content:space-between;padding:7px 2px;border-bottom:1px solid var(--line);font-size:15px;font-variant-numeric:tabular-nums}
+.log li span:last-child{font-weight:600}
+.log li.empty{color:var(--sub);font-size:13px;border-bottom:0}
 </style>
 </head>
 <body>
@@ -66,6 +70,17 @@ input[type=file]{display:none}
       <button id="addMode" class="on">追加する</button>
       <button id="delMode">消す</button>
     </div>
+  </div>
+
+  <div class="card">
+    <div class="count" style="margin-bottom:4px"><span class="u" style="font-size:16px">累計</span><span class="n" id="tot" style="font-size:40px">0</span><span class="u">錠</span><span class="d" id="totd"></span></div>
+    <ol class="log" id="logList"></ol>
+    <div class="btns">
+      <button class="pri" id="logAdd">この数を記録</button>
+      <button id="logUndo">一つ戻る</button>
+      <button id="logClear">全消去</button>
+    </div>
+    <p class="hint" id="logHint">数え終わったら「この数を記録」を押すと、累計に加わります(直近10回分。11回目以降は古い記録から上書きされます)。</p>
   </div>
 </div>
 
@@ -393,7 +408,7 @@ function detectCore(rgba,w,h){
     if(roi&&nw!==DW){var k=nw/DW;roi=roi.map(function(v){return v*k})}
     DW=nw;DH=nh;cv.width=DW;cv.height=DH;base.width=DW;base.height=DH;
     base.getContext('2d').drawImage(srcEl,0,0,DW,DH);
-    addP=[];remP=[];auto=[];hasResult=false;
+    addP=[];remP=[];auto=[];hasResult=false;recorded=false;
   }
   $('startBtn').addEventListener('click',startLive);
   $('liveBtn').addEventListener('click',function(){roi=null;roiLabel();startLive()});
@@ -460,6 +475,41 @@ function detectCore(rgba,w,h){
   $('addMode').addEventListener('click',function(){fixMode='add';this.classList.add('on');$('delMode').classList.remove('on');fixHint()});
   $('delMode').addEventListener('click',function(){fixMode='del';this.classList.add('on');$('addMode').classList.remove('on');fixHint()});
   $('reset').addEventListener('click',function(){addP=[];remP=[];refresh()});
+
+  /* ---- 累計(最大10回分) ---- */
+  var LOGKEY='pillCounterLog2',MAXLOG=10,logs=[],off=0,recorded=false;
+  try{var sv=JSON.parse(localStorage.getItem(LOGKEY)||'{}');if(sv&&Array.isArray(sv.v)){logs=sv.v.filter(function(v){return typeof v==='number'&&isFinite(v)}).slice(-MAXLOG);off=sv.off>0?sv.off:0}}catch(e){}
+  function saveLog(){try{localStorage.setItem(LOGKEY,JSON.stringify({off:off,v:logs}))}catch(e){}}
+  function logMsg(t){$('logHint').textContent=t}
+  function renderLog(){
+    var ul=$('logList'),tot=0;ul.innerHTML='';
+    logs.forEach(function(v,i){
+      tot+=v;var li=document.createElement('li'),a=document.createElement('span'),b=document.createElement('span');
+      a.textContent=(off+i+1)+'回目';b.textContent=v+'錠';li.appendChild(a);li.appendChild(b);ul.appendChild(li);
+    });
+    if(!logs.length){var e=document.createElement('li');e.className='empty';e.textContent='まだ記録がありません';ul.appendChild(e)}
+    $('tot').textContent=tot;$('totd').textContent='直近'+logs.length+'回分(最大'+MAXLOG+')';
+    $('logUndo').disabled=!logs.length;$('logClear').disabled=!logs.length;
+  }
+  $('logAdd').addEventListener('click',function(){
+    if(mode!=='edit'){logMsg('先に「撮影」するか写真を選んで数えてから記録してください。');return}
+    if(recorded){logMsg('この撮影はすでに記録済みです。次の分を撮影してください。数を直して記録し直す場合は、先に「一つ戻る」を押してください。');return}
+    var n=$('n').textContent|0;
+    if(!n){logMsg('0錠は記録できません。');return}
+    logs.push(n);var over=false;
+    if(logs.length>MAXLOG){logs.shift();off++;over=true}
+    recorded=true;saveLog();renderLog();
+    logMsg(n+'錠を記録しました。'+(over?'10回分を超えたため、いちばん古い記録を上書きしました。':'')+'次の分を「撮り直す」か「写真を選ぶ」で数えてください。');
+  });
+  $('logUndo').addEventListener('click',function(){
+    if(!logs.length)return;var v=logs.pop();recorded=false;saveLog();renderLog();logMsg('直前の記録('+v+'錠)を取り消しました。');
+  });
+  $('logClear').addEventListener('click',function(){
+    if(!logs.length)return;
+    if(!window.confirm('記録をすべて消します。よろしいですか?'))return;
+    logs=[];off=0;recorded=false;saveLog();renderLog();logMsg('記録をすべて消しました。');
+  });
+  renderLog();
 
   document.addEventListener('visibilitychange',function(){
     if(document.hidden&&mode==='live'){stopStream();setUI('idle')}
